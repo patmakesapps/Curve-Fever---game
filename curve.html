@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Curve Fever</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 8px; padding: 10px; height: 100vh; overflow: hidden;
+        color: #f4f6fb;
+        background: radial-gradient(circle at 50% -10%, rgba(120,140,255,.18), transparent 45%),
+          linear-gradient(160deg, #0a0c14, #11131f 60%, #080910);
+      }
+      header { text-align: center; }
+      h1 {
+        margin: 0; font-size: clamp(20px, 3vw, 30px); letter-spacing: -.02em; font-weight: 900;
+        background: linear-gradient(90deg, #ffd23f, #ff5a5f, #c792ff, #48b1ff);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        filter: drop-shadow(0 2px 12px rgba(120,140,255,.35));
+      }
+      .sub { margin: 2px 0 0; color: rgba(244,246,251,.55); font-size: 12px; }
+
+      .scorebar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; min-height: 34px; }
+      .pill {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 7px 13px; border-radius: 999px;
+        background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+        font-weight: 800; font-size: 14px;
+      }
+      .pill .swatch { width: 14px; height: 14px; border-radius: 50%; }
+      .pill.dead { opacity: .4; text-decoration: line-through; }
+      .pill.me { outline: 2px solid #f2cf53; }
+
+      .wrap { position: relative; width: min(99vw, calc((100vh - 150px) * 1.6)); flex: 0 1 auto; }
+      canvas {
+        display: block; width: 100%; aspect-ratio: 1280 / 800;
+        border-radius: 12px; background: #0c0e18;
+        border: 1px solid rgba(255,255,255,.12);
+        box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 60px rgba(120,140,255,.12) inset;
+      }
+      .center-msg {
+        position: absolute; inset: 0; display: grid; place-items: center;
+        text-align: center; pointer-events: none;
+      }
+      .center-msg span {
+        font-size: clamp(22px, 6vw, 52px); font-weight: 900;
+        text-shadow: 0 4px 24px rgba(0,0,0,.6);
+      }
+
+      .actions { display: flex; gap: 12px; align-items: center; }
+      button {
+        min-height: 42px; padding: 0 26px; border: 0; border-radius: 10px;
+        background: #f2cf53; color: #16181f; font: inherit; font-weight: 900; cursor: pointer;
+        transition: filter .12s, transform .05s;
+      }
+      button:disabled { opacity: .4; cursor: not-allowed; }
+      button:hover:not(:disabled) { filter: brightness(1.07); }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      .hint { color: rgba(244,246,251,.6); font-size: 13px; font-weight: 700; }
+
+      .lobby { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(6,7,12,.82); backdrop-filter: blur(8px); z-index: 10; }
+      .lobby[hidden] { display: none; }
+      .card { width: min(96vw, 560px); padding: 32px; border: 1px solid rgba(255,255,255,.12); border-radius: 18px; background: linear-gradient(180deg, #161a2b, #0e1019); box-shadow: 0 30px 90px rgba(0,0,0,.6); display: grid; gap: 16px; text-align: center; }
+      .card h2 {
+        margin: 0; font-size: 34px; font-weight: 900;
+        background: linear-gradient(90deg, #ffd23f, #ff5a5f, #c792ff, #48b1ff);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+      }
+      .card p { margin: 0; color: rgba(244,246,251,.6); font-size: 14px; }
+      input { width: 100%; min-height: 54px; padding: 12px 16px; border: 1px solid rgba(255,255,255,.2); border-radius: 12px; background: rgba(0,0,0,.3); color: #f4f6fb; font: inherit; text-align: center; font-weight: 800; font-size: 20px; letter-spacing: .01em; }
+      input:focus { outline: none; border-color: #f2cf53; box-shadow: 0 0 0 3px rgba(242,207,83,.25); }
+      .keys { display: flex; justify-content: center; gap: 10px; margin-top: 4px; }
+      .key { padding: 8px 14px; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); font-weight: 800; }
+    </style>
+  </head>
+  <body>
+    <header style="text-align:center">
+      <h1>Curve Fever</h1>
+      <p class="sub" id="roleLine">Steer with ← / → (or A / D). Don't hit walls, trails, or yourself.</p>
+    </header>
+
+    <div class="scorebar" id="scorebar"></div>
+
+    <div class="wrap">
+      <canvas id="game" width="1280" height="800"></canvas>
+      <div class="center-msg"><span id="centerMsg"></span></div>
+    </div>
+
+    <div class="actions">
+      <button id="start" disabled>Start Round</button>
+      <span class="hint">First to <b id="target">8</b> wins · ← / → or A / D to steer</span>
+    </div>
+
+    <div class="lobby" id="lobby">
+      <div class="card">
+        <h2>Curve Fever</h2>
+        <p>Everyone on the Wi-Fi opens this link, types a name, and jumps in. 2–6 players. Grab the glowing orbs for bonus points!</p>
+        <input id="name" maxlength="24" placeholder="Type your full name" autocomplete="off" spellcheck="false" />
+        <button id="joinBtn">Join</button>
+        <div class="keys"><span class="key">◄ Left</span><span class="key">Right ►</span></div>
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+
+      const scorebar = document.getElementById("scorebar");
+      const centerMsg = document.getElementById("centerMsg");
+      const roleLine = document.getElementById("roleLine");
+      const startBtn = document.getElementById("start");
+      const lobby = document.getElementById("lobby");
+      const nameInput = document.getElementById("name");
+      const targetEl = document.getElementById("target");
+
+      const me = { id: localStorage.getItem("curveId") || "" };
+      let state = null;
+      let lastTurn = 0;
+
+      // Local visual trails reconstructed from polled positions.
+      // trails[id] = array of segments; each segment = array of {x,y}
+      let trails = {};
+      let prevDrawing = {};
+      let curRound = -1;
+
+      async function api(path, body) {
+        const res = await fetch(path, {
+          method: body ? "POST" : "GET",
+          headers: body ? { "content-type": "application/json" } : {},
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Request failed");
+        return data;
+      }
+
+      async function poll() {
+        try {
+          const url = me.id ? `/api/state?id=${encodeURIComponent(me.id)}` : "/api/state";
+          state = await api(url);
+          ingest();
+          syncHud();
+        } catch {
+          roleLine.textContent = "Server offline";
+        }
+      }
+
+      function ingest() {
+        if (!state) return;
+        if (state.roundId !== curRound) {
+          curRound = state.roundId;
+          trails = {};
+          prevDrawing = {};
+        }
+        const playing = state.phase === "playing";
+        for (const p of state.players) {
+          if (!trails[p.id]) trails[p.id] = [];
+          if (playing && p.alive && p.drawing) {
+            if (!prevDrawing[p.id] || trails[p.id].length === 0) trails[p.id].push([]);
+            trails[p.id][trails[p.id].length - 1].push({ x: p.x, y: p.y });
+          }
+          prevDrawing[p.id] = playing && p.alive && p.drawing;
+        }
+      }
+
+      function syncHud() {
+        if (!state) return;
+        targetEl.textContent = state.target;
+        // Scoreboard
+        scorebar.innerHTML = "";
+        for (const p of [...state.players].sort((a, b) => b.score - a.score)) {
+          const el = document.createElement("div");
+          el.className = "pill" + (p.alive || state.phase !== "playing" ? "" : " dead") + (p.id === me.id ? " me" : "");
+          el.innerHTML = `<span class="swatch" style="background:${p.color}"></span>${escapeHtml(p.name)} <b>${p.score}</b>`;
+          scorebar.appendChild(el);
+        }
+        // Center message
+        if (state.phase === "countdown") centerMsg.textContent = state.countdown > 0 ? state.countdown : "GO!";
+        else if (state.phase === "playing") centerMsg.textContent = "";
+        else centerMsg.textContent = state.message || "";
+
+        // Start button: usable when not mid-round
+        const joined = state.players.some((p) => p.id === me.id);
+        const canStart = joined && (state.phase === "lobby" || state.phase === "roundover" || state.phase === "matchover");
+        startBtn.disabled = !canStart;
+        startBtn.textContent = state.phase === "matchover" ? "New Match" : "Start Round";
+
+        const mine = state.players.find((p) => p.id === me.id);
+        if (mine) roleLine.textContent = `You are ${mine.name} — steer with ← / → or A / D`;
+      }
+
+      function escapeHtml(s) {
+        return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        // Arena border glow
+        ctx.strokeStyle = "rgba(255,255,255,.16)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+
+        if (state) {
+          // Pickups — glowing orbs that pulse.
+          const t = performance.now() / 1000;
+          for (const pel of state.pellets || []) {
+            const pulse = 1 + Math.sin(t * 4 + pel.x * 0.05) * 0.18;
+            const r = 13 * pulse;
+            const grad = ctx.createRadialGradient(pel.x, pel.y, 0, pel.x, pel.y, r * 2.6);
+            grad.addColorStop(0, "rgba(255,255,255,.95)");
+            grad.addColorStop(0.35, "rgba(255,210,63,.85)");
+            grad.addColorStop(1, "rgba(255,210,63,0)");
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(pel.x, pel.y, r * 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(pel.x, pel.y, r * 0.55, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff";
+            ctx.fill();
+          }
+
+          // Trails (with a soft glow underneath for an epic look).
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          for (const p of state.players) {
+            const segs = trails[p.id];
+            if (!segs) continue;
+            ctx.strokeStyle = p.color;
+            ctx.shadowColor = p.color;
+            ctx.shadowBlur = 12;
+            ctx.lineWidth = 7;
+            for (const seg of segs) {
+              if (seg.length < 2) continue;
+              ctx.beginPath();
+              ctx.moveTo(seg[0].x, seg[0].y);
+              for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i].x, seg[i].y);
+              ctx.stroke();
+            }
+          }
+          ctx.shadowBlur = 0;
+          // Heads
+          for (const p of state.players) {
+            if (!p.inRound) continue;
+            if (!p.alive && state.phase === "playing") continue;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+            ctx.fillStyle = p.alive ? p.color : "rgba(255,255,255,.25)";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "rgba(255,255,255,.85)";
+            ctx.stroke();
+            if (p.id === me.id && p.alive) {
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+              ctx.strokeStyle = "#f2cf53";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }
+          }
+        }
+        requestAnimationFrame(draw);
+      }
+
+      // Input
+      const pressed = { left: false, right: false };
+      function pushTurn() {
+        const turn = (pressed.right ? 1 : 0) - (pressed.left ? 1 : 0);
+        if (turn === lastTurn || !me.id) return;
+        lastTurn = turn;
+        api("/api/input", { id: me.id, turn }).catch(() => {});
+      }
+      window.addEventListener("keydown", (e) => {
+        const k = e.key.toLowerCase();
+        if (k === "arrowleft" || k === "a") { pressed.left = true; e.preventDefault(); }
+        else if (k === "arrowright" || k === "d") { pressed.right = true; e.preventDefault(); }
+        else return;
+        pushTurn();
+      });
+      window.addEventListener("keyup", (e) => {
+        const k = e.key.toLowerCase();
+        if (k === "arrowleft" || k === "a") pressed.left = false;
+        else if (k === "arrowright" || k === "d") pressed.right = false;
+        else return;
+        pushTurn();
+      });
+
+      document.getElementById("joinBtn").addEventListener("click", async () => {
+        try {
+          const result = await api("/api/join", { name: nameInput.value });
+          me.id = result.id;
+          localStorage.setItem("curveId", me.id);
+          state = result.state;
+          lobby.hidden = true;
+          syncHud();
+        } catch (e) { alert(e.message); }
+      });
+      nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("joinBtn").click(); });
+
+      startBtn.addEventListener("click", async () => {
+        try { state = await api("/api/start", { id: me.id }); syncHud(); } catch (e) { alert(e.message); }
+      });
+
+      // If we already have an id from a previous session, skip the lobby.
+      (async function init() {
+        await poll();
+        if (state && state.players.some((p) => p.id === me.id)) lobby.hidden = true;
+      })();
+
+      setInterval(poll, 33);
+      requestAnimationFrame(draw);
+    </script>
+  </body>
+</html>
